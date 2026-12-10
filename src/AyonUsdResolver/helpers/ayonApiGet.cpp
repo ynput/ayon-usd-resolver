@@ -38,17 +38,28 @@ getAyonApiFromEnv() {
     if (AYON_SITE_ID_ENV == nullptr) {
         std::ifstream siteIdFile(getAppDataDir() + "/site_id");
         if (!siteIdFile.is_open()) {
-            throw std::runtime_error("Unable to open AYON site-ID file");
+            std::cerr << "Unable to open AYON site-ID file; continuing without a site ID" << std::endl;
         }
-        if (!std::getline(siteIdFile, AYON_SITE_ID) || AYON_SITE_ID.empty()) {
-            throw std::runtime_error("AYON site-ID file is empty or unreadable");
+        else {
+            if (!std::getline(siteIdFile, AYON_SITE_ID)) {
+                AYON_SITE_ID.clear();
+                if (siteIdFile.eof()) {
+                    std::cerr << "AYON site-ID file is empty; continuing without a site ID" << std::endl;
+                }
+                else {
+                    std::cerr << "AYON site-ID file is unreadable; continuing without a site ID" << std::endl;
+                }
+            }
+            else if (AYON_SITE_ID.empty()) {
+                std::cerr << "AYON site-ID file is empty; continuing without a site ID" << std::endl;
+            }
+            siteIdFile.close();
         }
-        siteIdFile.close();
     }
     else {
         AYON_SITE_ID = AYON_SITE_ID_ENV;
         if (AYON_SITE_ID.empty()) {
-            throw std::runtime_error("AYON_SITE_ID environment variable is empty");
+            std::cerr << "AYON_SITE_ID environment variable is empty; continuing without a site ID" << std::endl;
         }
     }
 
