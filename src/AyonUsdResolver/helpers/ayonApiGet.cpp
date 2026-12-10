@@ -47,6 +47,9 @@ getAyonApiFromEnv() {
     }
     else {
         AYON_SITE_ID = AYON_SITE_ID_ENV;
+        if (AYON_SITE_ID.empty()) {
+            throw std::runtime_error("AYON_SITE_ID environment variable is empty");
+        }
     }
 
     std::cout << "before fileLoggerFilePath - " << envVarFileLoggingPath << std::endl;
