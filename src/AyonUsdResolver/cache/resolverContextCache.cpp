@@ -471,16 +471,13 @@ ResolverContextCache::batchWarm(std::vector<std::string> &uriPaths) {
  * the requested source is resolved and inserted.
  *
  * @param assetIdentifier The identifier of the asset to retrieve.
- * @param selectedCache Retained for compatibility; the consolidated cache has one URI entry.
  * @param isAyonPath Indicates whether the asset path is an Ayon path.
  * @return The retrieved AssetIdentifier, or an empty AssetIdentifier if not found.
  */
 
 AssetIdentifier
 ResolverContextCache::getAsset(const std::string &assetIdentifier,
-                               const CacheName selectedCache,
                                const bool isAyonPath) {
-    (void)selectedCache;
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
         .Msg("ResolverContextCache::getAsset: (%s) - Using consolidated URI cache \n", assetIdentifier.c_str());
 
@@ -643,33 +640,6 @@ ResolverContextCache::removeCachedObject(const std::string &key) {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
         .Msg("ResolverContextCache::removeCachedObject the object could not be found");
     // A known miss has no local asset (markers stay out of the in-process caches); drop its marker.
-    _DeleteMissMarker(key);
-};
-
-void
-ResolverContextCache::removeCachedObject(const std::string &key, const CacheName selectedCache) {
-    TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::removeCachedObject (%s) \n", key.c_str());
-    const InvalidationScope invalidation;
-    (void)selectedCache;
-
-    bool removed = false;
-    {
-        std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
-        removed = m_cache.erase(key) != 0;
-    }
-
-    if (removed) {
-        TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-            .Msg("ResolverContextCache::removeCachedObject removed object from local cache");
-        if (_IsAyonPath(key) && m_memcached.has_value() && m_memcached->get()->isConnected()) {
-            std::lock_guard<std::mutex> lock(s_memcachedMutex);
-            m_memcached->get()->deleteAssetData(key);
-        }
-        return;
-    }
-
-    TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-        .Msg("ResolverContextCache::removeCachedObject the object could not be found");
     _DeleteMissMarker(key);
 };
 

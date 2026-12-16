@@ -29,9 +29,6 @@
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
-// Kept for source compatibility with callers of the former layered cache. The consolidated cache has one URI entry.
-enum class CacheName { AYONCACHE, COMMONCACHE };
-
 /**
  * @brief Convert a resolved path to a rootless path using the provided root replacement data.
  *
@@ -91,13 +88,11 @@ class ResolverContextCache {
          * @brief Return an asset from the URI cache. If not found, resolve
          * against AYON. Returns empty path if resolution fails.
          * @param assetIdentifier The asset URI to resolve
-         * @param selectedCache Retained for API compatibility; the consolidated cache has one local entry per URI
          * @param isAyonPath Whether this is an AYON URI
          * @return AssetIdentifier with resolved path
          */
         AR_AYONUSDRESOLVER_API
         AssetIdentifier getAsset(const std::string &assetIdentifier,
-                                 const CacheName selectedCache,
                                  const bool isAyonPath);
 
         /**
@@ -134,14 +129,6 @@ class ResolverContextCache {
          */
         AR_AYONUSDRESOLVER_API
         void removeCachedObject(const std::string &key);
-
-        /**
-         * @brief Delete a URI entry. The cache selector is retained for API compatibility.
-         * @param key The asset identifier/URI
-         * @param selectedCache Retained for API compatibility; removal targets the URI entry
-         */
-        AR_AYONUSDRESOLVER_API
-        void removeCachedObject(const std::string &key, const CacheName selectedCache);
 
         /**
          * @brief Clear the complete cache

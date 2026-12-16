@@ -158,7 +158,7 @@ AyonUsdResolver::_Resolve(const std::string &assetPath) const {
             AssetIdentifier asset;
             std::string cleanAssetPath = *pathToResolve;
             RES_FUNCS_REMOVE_SDF_ARGS(cleanAssetPath);
-            asset = resolverCache->getAsset(cleanAssetPath, CacheName::AYONCACHE, true);
+            asset = resolverCache->getAsset(cleanAssetPath, true);
 
             size_t pos = pathToResolve->find(cleanAssetPath);
             std::string sdfArgs;

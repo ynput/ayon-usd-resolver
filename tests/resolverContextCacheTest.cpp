@@ -84,9 +84,9 @@ void testStaticPinning() {
 
     ResolverContextCache cache;
     expect(cache.isCacheStatic(), "pinning mode should create a static cache");
-    const AssetIdentifier pinned = cache.getAsset("ayon://pinned", CacheName::AYONCACHE, true);
+    const AssetIdentifier pinned = cache.getAsset("ayon://pinned", true);
     expect(pinned.getResolvedAssetPath().GetPathString() == pinnedPath, "static pinning hit failed");
-    expect(cache.getAsset("ayon://missing", CacheName::AYONCACHE, true).isEmpty(), "static pinning miss failed");
+    expect(cache.getAsset("ayon://missing", true).isEmpty(), "static pinning miss failed");
 
     std::filesystem::remove(pinningPath);
 }
@@ -105,26 +105,26 @@ void testDynamicCacheContracts() {
     configureDynamicCache();
     ResolverContextCache cache;
     expect(!cache.isCacheStatic(), "dynamic mode should create a dynamic cache");
-    expect(cache.getAsset("", CacheName::AYONCACHE, true).isEmpty(), "empty URI should remain a miss");
+    expect(cache.getAsset("", true).isEmpty(), "empty URI should remain a miss");
 
     const std::string ayonKey = "ayon://shared-cache";
     const std::string ayonPath = tempPath("ayon-cache-path.usd");
     AssetIdentifier ayonAsset = makeAsset(ayonKey, ayonPath);
     cache.insert(ayonAsset);
-    expect(cache.getAsset(ayonKey, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString() == ayonPath,
+    expect(cache.getAsset(ayonKey, true).getResolvedAssetPath().GetPathString() == ayonPath,
            "URI cache hit failed");
 
     const std::string localKey = "shared-cache.usd";
     const std::string localPath
-        = cache.getAsset(localKey, CacheName::COMMONCACHE, false).getResolvedAssetPath().GetPathString();
+        = cache.getAsset(localKey, false).getResolvedAssetPath().GetPathString();
     expect(!localPath.empty(), "local path resolution failed");
-    expect(cache.getAsset(localKey, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString() == localPath,
-           "URI cache hit should not depend on the compatibility selector");
+    expect(cache.getAsset(localKey, true).getResolvedAssetPath().GetPathString() == localPath,
+           "URI cache hit should use the same URI entry");
 
-    cache.removeCachedObject(localKey, CacheName::COMMONCACHE);
+    cache.removeCachedObject(localKey);
     const std::string afterLocalDelete = cacheReport(cache);
     expect(afterLocalDelete.find("Cache size: 1") != std::string::npos, "URI deletion failed");
-    cache.removeCachedObject(ayonKey, CacheName::AYONCACHE);
+    cache.removeCachedObject(ayonKey);
     const std::string afterAyonDelete = cacheReport(cache);
     expect(afterAyonDelete.find("Cache size: 0") != std::string::npos, "AYON deletion failed");
 
@@ -161,7 +161,7 @@ void testConcurrentAccess() {
                     = tempPath("concurrent-" + std::to_string(threadIndex) + "-" + std::to_string(entryIndex) + ".usd");
                 AssetIdentifier asset = makeAsset(identifier, path);
                 cache.insert(asset);
-                if (cache.getAsset(identifier, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString()
+                if (cache.getAsset(identifier, true).getResolvedAssetPath().GetPathString()
                     != path) {
                     allReadsSucceeded = false;
                     return;

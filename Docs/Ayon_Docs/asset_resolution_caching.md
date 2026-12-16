@@ -22,7 +22,7 @@ flowchart TD
 
     G -- yes --> H[Iterate contexts and fetch context cache]
     H --> I[Strip SDF args from key]
-    I --> J[getAsset key, AYONCACHE, true]
+    I --> J[getAsset key, isAyonPath=true]
 
     subgraph CACHE_FLOW [ResolverContextCache getAsset cache emphasis]
         J --> S0{Static cache mode?}
