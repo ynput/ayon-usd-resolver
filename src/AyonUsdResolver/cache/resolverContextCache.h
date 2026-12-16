@@ -1,17 +1,20 @@
 #ifndef AR_AYONUSDRESOLVER_RESOLVER_CONTEXT_CACHE_H
 #define AR_AYONUSDRESOLVER_RESOLVER_CONTEXT_CACHE_H
 
+#include "../pluginData/api.h"
 #include "../cache/assetIdentifierDef.h"
 #include "AyonCppApi.h"
 
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -39,7 +42,9 @@ class PinningFileHandler {
  */
 class ResolverContextCache {
     public:
+        AR_AYONUSDRESOLVER_API
         ResolverContextCache();
+        AR_AYONUSDRESOLVER_API
         ~ResolverContextCache();
 
         /**
@@ -47,11 +52,13 @@ class ResolverContextCache {
          * This function is both locking and blocking.
          * @param sourceAssetIdent The asset data to add to the cache
          */
+        AR_AYONUSDRESOLVER_API
         void insert(AssetIdentifier &sourceAssetIdent);
 
         /**
          * @brief Move the precache into the AyonCache to free the precache
          */
+        AR_AYONUSDRESOLVER_API
         void migratePreCacheIntoAyonCache();
 
         /**
@@ -62,7 +69,10 @@ class ResolverContextCache {
          * @param isAyonPath Whether this is an AYON URI
          * @return AssetIdentifier with resolved path
          */
-        AssetIdentifier getAsset(const std::string &assetIdentifier, const CacheName selectedCache, const bool isAyonPath);
+        AR_AYONUSDRESOLVER_API
+        AssetIdentifier getAsset(const std::string &assetIdentifier,
+                                 const CacheName selectedCache,
+                                 const bool isAyonPath);
 
         /**
          * @brief Set up the cache from a pinning file
@@ -74,6 +84,7 @@ class ResolverContextCache {
          * @brief Delete an entry from the cache
          * @param key The asset identifier/URI
          */
+        AR_AYONUSDRESOLVER_API
         void removeCachedObject(const std::string &key);
 
         /**
@@ -81,31 +92,42 @@ class ResolverContextCache {
          * @param key The asset identifier/URI
          * @param selectedCache Which cache to remove from
          */
+        AR_AYONUSDRESOLVER_API
         void removeCachedObject(const std::string &key, const CacheName selectedCache);
 
         /**
          * @brief Clear the complete cache
          */
+        AR_AYONUSDRESOLVER_API
         void ClearCache();
 
         /**
          * @brief Print every object in the cache for debugging
          */
+        AR_AYONUSDRESOLVER_API
         void printCache() const;
 
         /**
          * @brief Check if cache is static (no dynamic resolution)
          */
+        AR_AYONUSDRESOLVER_API
         bool isCacheStatic() const;
 
     private:
-        std::unordered_set<AssetIdentifier, AssetIdentifierHash> m_PreCache;
-        std::unordered_set<AssetIdentifier, AssetIdentifierHash> m_AyonCache;
-        std::unordered_set<AssetIdentifier, AssetIdentifierHash> m_CommonCache;
+        struct CacheEntry {
+                std::optional<AssetIdentifier> preCache;
+                std::optional<AssetIdentifier> ayonCache;
+                std::optional<AssetIdentifier> commonCache;
+        };
 
-        mutable std::shared_mutex m_PreCacheSharedMutex;
-        mutable std::shared_mutex m_AyonCacheSharedMutex;
-        mutable std::shared_mutex m_CommonCacheSharedMutex;
+        void migratePreCacheIntoAyonCacheLocked();
+        void insertIntoCommonCache(const AssetIdentifier &asset);
+
+        std::unordered_map<std::string, CacheEntry> m_cache;
+        std::vector<std::string> m_preCacheKeys;
+        std::size_t m_preCacheCount = 0;
+
+        mutable std::shared_mutex m_cacheSharedMutex;
 
         std::optional<std::unique_ptr<AyonApi>> m_ayon;
         bool m_staticCache;

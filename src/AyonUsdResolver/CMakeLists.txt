@@ -45,6 +45,34 @@ if(MSVC)
     target_link_options(${CORE_LIB_TARGET} PRIVATE /OPT:NOREF)
 endif()
 
+if(AYON_USD_RESOLVER_BUILD_TESTS)
+    add_executable(AyonUsdResolverCacheTests "${CMAKE_SOURCE_DIR}/tests/resolverContextCacheTest.cpp")
+    target_include_directories(AyonUsdResolverCacheTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${USD_INCLUDE_DIR}"
+        "${CMAKE_SOURCE_DIR}/ext/ayon-cpp-api/src/AyonCppApi"
+        "${CMAKE_SOURCE_DIR}/ext/ayon-cpp-api/ext/ayon-cpp-dev-tools/src"
+        "${CMAKE_SOURCE_DIR}/ext/ayon-cpp-api/ext/ayon-cpp-dev-tools/src/lib"
+        "${CMAKE_SOURCE_DIR}/ext/ayon-cpp-api/ext/cpp-httplib"
+        "${CMAKE_SOURCE_DIR}/ext/ayon-cpp-api/ext/json/include"
+        "${CMAKE_SOURCE_DIR}/ext/ayon-cpp-api/ext/spdlog/include"
+    )
+    target_link_libraries(AyonUsdResolverCacheTests PRIVATE
+        ${CORE_LIB_TARGET}
+        AyonResolver::DccDeps
+        Threads::Threads
+    )
+    add_test(NAME AyonUsdResolverCacheTests COMMAND AyonUsdResolverCacheTests)
+endif()
+
+if(AYON_USD_RESOLVER_BUILD_BENCHMARKS)
+    add_executable(AyonUsdResolverCacheDesignBenchmark "${CMAKE_SOURCE_DIR}/tests/cache_design_benchmark.cpp")
+    target_compile_features(AyonUsdResolverCacheDesignBenchmark PRIVATE cxx_std_17)
+    if(UNIX)
+        target_link_libraries(AyonUsdResolverCacheDesignBenchmark PRIVATE pthread)
+    endif()
+endif()
+
 add_library(${PYTHON_MOD_TARGET} MODULE
     Wrappers_Tokens/wrapResolverContext.cpp
     Wrappers_Tokens/wrapResolver.cpp

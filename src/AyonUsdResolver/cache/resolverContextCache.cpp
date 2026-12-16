@@ -12,6 +12,7 @@
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/usd/ar/resolvedPath.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -84,8 +85,9 @@ PinningFileHandler::getAssetData(const std::string &resolveKey) {
     return assetEntry;
 };
 
-ResolverContextCache::ResolverContextCache(): m_AyonCache(), m_CommonCache(), m_PreCache(), m_staticCache(true) {
-    m_PreCache.reserve(PRECACHE_SIZE);
+ResolverContextCache::ResolverContextCache(): m_staticCache(true) {
+    m_cache.reserve(PRECACHE_SIZE);
+    m_preCacheKeys.reserve(PRECACHE_SIZE);
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::ResolverContextCache() \n");
 
     const char* enable_static_env_var = std::getenv(ENABLE_STATIC_GLOBAL_CACHE_ENV_KEY);
@@ -112,22 +114,38 @@ void
 ResolverContextCache::printCache() const {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::printCache \n");
 
-    std::shared_lock<std::shared_mutex> PreCacheReadLock(m_PreCacheSharedMutex);
-    std::shared_lock<std::shared_mutex> AyonCacheReadLock(m_AyonCacheSharedMutex);
-    std::shared_lock<std::shared_mutex> CommonCacheReadLock(m_CommonCacheSharedMutex);
+    std::shared_lock<std::shared_mutex> cacheReadLock(m_cacheSharedMutex);
+
+    std::size_t ayonCacheSize = 0;
+    std::size_t commonCacheSize = 0;
+    for (const auto &cachePair: m_cache) {
+        const CacheEntry &entry = cachePair.second;
+        ayonCacheSize += entry.ayonCache.has_value();
+        commonCacheSize += entry.commonCache.has_value();
+    }
+
     std::cout << "Printing out the Cache Entries \n";
 
-    std::cout << "PreCache size: " << m_PreCache.size() << "\n";
-    for (const auto &assetIdentifierInstance: m_PreCache) {
-        assetIdentifierInstance.printInfo();
+    std::cout << "PreCache size: " << m_preCacheCount << "\n";
+    for (const auto &cachePair: m_cache) {
+        const CacheEntry &entry = cachePair.second;
+        if (entry.preCache.has_value()) {
+            entry.preCache->printInfo();
+        }
     }
-    std::cout << "AyonCache size: " << m_AyonCache.size() << "\n";
-    for (const auto &assetIdentifierInstance: m_AyonCache) {
-        assetIdentifierInstance.printInfo();
+    std::cout << "AyonCache size: " << ayonCacheSize << "\n";
+    for (const auto &cachePair: m_cache) {
+        const CacheEntry &entry = cachePair.second;
+        if (entry.ayonCache.has_value()) {
+            entry.ayonCache->printInfo();
+        }
     }
-    std::cout << "CommonCache size: " << m_CommonCache.size() << "\n";
-    for (const auto &assetIdentifierInstance: m_CommonCache) {
-        assetIdentifierInstance.printInfo();
+    std::cout << "CommonCache size: " << commonCacheSize << "\n";
+    for (const auto &cachePair: m_cache) {
+        const CacheEntry &entry = cachePair.second;
+        if (entry.commonCache.has_value()) {
+            entry.commonCache->printInfo();
+        }
     }
     std::ostringstream oss;
     oss << static_cast<const void*>(this);
@@ -141,25 +159,80 @@ void
 ResolverContextCache::insert(AssetIdentifier &sourceAssetIdent) {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
         .Msg("ResolverContextCache::insert(%s) \n", sourceAssetIdent.getAssetIdentifier().c_str());
-    if (m_PreCache.size() == PRECACHE_SIZE) {
-        migratePreCacheIntoAyonCache();
+
+    std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
+    if (m_preCacheCount == PRECACHE_SIZE) {
+        migratePreCacheIntoAyonCacheLocked();
     }
 
-    std::unique_lock<std::shared_mutex> PreCacheWriteLock(m_PreCacheSharedMutex);
-    std::unique_lock<std::shared_mutex> AyonCacheWriteLock(m_AyonCacheSharedMutex);
-
-    m_PreCache.insert(std::move(sourceAssetIdent));
+    const std::string key = sourceAssetIdent.getAssetIdentifier();
+    auto [cacheIt, newEntry] = m_cache.try_emplace(key);
+    CacheEntry &entry = cacheIt->second;
+    if (!entry.preCache.has_value()) {
+        const bool keyAlreadyTracked
+            = std::find(m_preCacheKeys.begin(), m_preCacheKeys.end(), key) != m_preCacheKeys.end();
+        if (!keyAlreadyTracked) {
+            try {
+                m_preCacheKeys.emplace_back(key);
+            }
+            catch (...) {
+                if (newEntry) {
+                    m_cache.erase(cacheIt);
+                }
+                throw;
+            }
+        }
+        try {
+            entry.preCache.emplace(std::move(sourceAssetIdent));
+        }
+        catch (...) {
+            if (!keyAlreadyTracked) {
+                m_preCacheKeys.pop_back();
+            }
+            if (newEntry) {
+                m_cache.erase(cacheIt);
+            }
+            throw;
+        }
+        ++m_preCacheCount;
+    }
 };
 
 void
 ResolverContextCache::migratePreCacheIntoAyonCache() {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::migratePreCacheIntoAyonCache \n");
-    std::unique_lock<std::shared_mutex> PreCacheWriteLock(m_PreCacheSharedMutex);
-    std::unique_lock<std::shared_mutex> AyonCacheWriteLock(m_AyonCacheSharedMutex);
+    std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
+    migratePreCacheIntoAyonCacheLocked();
+};
 
-    m_AyonCache.reserve(m_AyonCache.size() + m_PreCache.size());
-    m_AyonCache.insert(std::make_move_iterator(m_PreCache.begin()), std::make_move_iterator(m_PreCache.end()));
-    m_PreCache.clear();
+void
+ResolverContextCache::migratePreCacheIntoAyonCacheLocked() {
+    for (const std::string &key: m_preCacheKeys) {
+        const auto cacheIt = m_cache.find(key);
+        if (cacheIt == m_cache.end() || !cacheIt->second.preCache.has_value()) {
+            continue;
+        }
+        CacheEntry &entry = cacheIt->second;
+
+        if (!entry.ayonCache.has_value()) {
+            entry.ayonCache.emplace(*entry.preCache);
+        }
+        entry.preCache.reset();
+        --m_preCacheCount;
+    }
+    m_preCacheKeys.clear();
+    m_preCacheCount = 0;
+};
+
+void
+ResolverContextCache::insertIntoCommonCache(const AssetIdentifier &asset) {
+    const std::string key = asset.getAssetIdentifier();
+    std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
+
+    CacheEntry &entry = m_cache.try_emplace(key).first->second;
+    if (!entry.commonCache.has_value()) {
+        entry.commonCache.emplace(asset);
+    }
 };
 
 AssetIdentifier
@@ -177,49 +250,26 @@ ResolverContextCache::getAsset(const std::string &assetIdentifier,
         return m_pinningFileHandler->getAssetData(assetIdentifier);
     }
 
-    std::unordered_set<AssetIdentifier, AssetIdentifierHash>::iterator hit;
-
-    std::shared_lock<std::shared_mutex> preCacheSharedLock(m_PreCacheSharedMutex);
-    hit = m_PreCache.find(assetIdentifier);
-    if (hit != m_PreCache.end()) {
-        asset = *hit;
-        preCacheSharedLock.unlock();
-
-        TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-            .Msg("ResolverContextCache::getAsset: PreCache Hit on (%s) with (%s) \n",
-                 asset.getAssetIdentifier().c_str(), asset.getResolvedAssetPath().GetPathString().c_str());
-        return asset;
+    std::shared_lock<std::shared_mutex> cacheReadLock(m_cacheSharedMutex);
+    const auto cacheIt = m_cache.find(assetIdentifier);
+    if (cacheIt != m_cache.end()) {
+        const CacheEntry &entry = cacheIt->second;
+        if (entry.preCache.has_value()) {
+            asset = *entry.preCache;
+            TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::getAsset: PreCache Hit \n");
+        }
+        else if (selectedCache == CacheName::AYONCACHE && entry.ayonCache.has_value()) {
+            asset = *entry.ayonCache;
+            TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::getAsset: AyonCache Hit \n");
+        }
+        else if (selectedCache == CacheName::COMMONCACHE && entry.commonCache.has_value()) {
+            asset = *entry.commonCache;
+            TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::getAsset: CommonCache Hit \n");
+        }
     }
-    preCacheSharedLock.unlock();
 
-    switch (selectedCache) {
-        case CacheName::AYONCACHE:
-            {
-                std::shared_lock<std::shared_mutex> ayonCacheSharedLock(m_AyonCacheSharedMutex);
-                hit = m_AyonCache.find(assetIdentifier);
-                if (hit != m_AyonCache.end()) {
-                    asset = *hit;
-                    TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::getAsset: AyonCache Hit \n");
-                }
+    cacheReadLock.unlock();
 
-                ayonCacheSharedLock.unlock();
-                break;
-            }
-
-        case CacheName::COMMONCACHE:
-            {
-                std::shared_lock<std::shared_mutex> CommonCacheSharedLock(m_CommonCacheSharedMutex);
-                hit = m_CommonCache.find(assetIdentifier);
-                if (hit != m_CommonCache.end()) {
-                    asset = *hit;
-                    TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-                        .Msg("ResolverContextCache::getAsset: CommonCache Hit \n");
-                }
-
-                CommonCacheSharedLock.unlock();
-                break;
-            }
-    }
     if (!asset.isEmpty()) {
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("ResolverContextCache::getAsset: Cache Hit with (%s) with (%s) \n", asset.getAssetIdentifier().c_str(),
@@ -247,11 +297,9 @@ ResolverContextCache::getAsset(const std::string &assetIdentifier,
         if (!asset.getResolvedAssetPath().empty()) {
             asset.setAssetIdentifier(assetIdentifier);
 
-            std::shared_lock<std::shared_mutex> CommonCacheSharedLock(m_CommonCacheSharedMutex);
-
             TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
                 .Msg("ResolverContextCache::getAsset: insert into CommonCache \n");
-            m_CommonCache.insert(asset);
+            insertIntoCommonCache(asset);
         }
     }
 
@@ -262,35 +310,33 @@ void
 ResolverContextCache::removeCachedObject(const std::string &key) {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::removeCachedObject (%s) \n", key.c_str());
 
-    std::unordered_set<AssetIdentifier>::iterator hit;
-
-    std::unique_lock<std::shared_mutex> preCacheSharedWriteLock(m_PreCacheSharedMutex);
-
-    hit = m_PreCache.find(key);
-    if (hit != m_PreCache.end()) {
-        m_PreCache.erase(hit);
-        preCacheSharedWriteLock.unlock();
+    std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
+    auto cacheIt = m_cache.find(key);
+    if (cacheIt != m_cache.end() && cacheIt->second.preCache.has_value()) {
+        cacheIt->second.preCache.reset();
+        m_preCacheKeys.erase(std::remove(m_preCacheKeys.begin(), m_preCacheKeys.end(), key), m_preCacheKeys.end());
+        --m_preCacheCount;
+        if (!cacheIt->second.ayonCache.has_value() && !cacheIt->second.commonCache.has_value()) {
+            m_cache.erase(cacheIt);
+        }
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("ResolverContextCache::removeCachedObject removed object from PreCache");
         return;
     }
 
-    std::unique_lock<std::shared_mutex> AyonCachesharedWriteLock(m_AyonCacheSharedMutex);
-
-    hit = m_AyonCache.find(key);
-    if (hit != m_AyonCache.end()) {
-        m_AyonCache.erase(hit);
-        AyonCachesharedWriteLock.unlock();
+    if (cacheIt != m_cache.end() && cacheIt->second.ayonCache.has_value()) {
+        cacheIt->second.ayonCache.reset();
+        if (!cacheIt->second.commonCache.has_value()) {
+            m_cache.erase(cacheIt);
+        }
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("ResolverContextCache::removeCachedObject removed object from AyonCache");
         return;
     }
 
-    std::unique_lock<std::shared_mutex> CommonCachesharedWriteLock(m_CommonCacheSharedMutex);
-    hit = m_CommonCache.find(key);
-    if (hit != m_CommonCache.end()) {
-        m_CommonCache.erase(hit);
-        CommonCachesharedWriteLock.unlock();
+    if (cacheIt != m_cache.end() && cacheIt->second.commonCache.has_value()) {
+        cacheIt->second.commonCache.reset();
+        m_cache.erase(cacheIt);
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("ResolverContextCache::removeCachedObject removed object from CommonCache");
         return;
@@ -304,47 +350,39 @@ void
 ResolverContextCache::removeCachedObject(const std::string &key, const CacheName selectedCache) {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::removeCachedObject (%s) \n", key.c_str());
 
-    std::unordered_set<AssetIdentifier>::iterator hit;
-
-    std::unique_lock<std::shared_mutex> preCacheSharedDeleteLock(m_PreCacheSharedMutex);
-    hit = m_PreCache.find(key);
-    if (hit != m_PreCache.end()) {
-        m_PreCache.erase(hit);
-        preCacheSharedDeleteLock.unlock();
+    std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
+    auto cacheIt = m_cache.find(key);
+    if (cacheIt != m_cache.end() && cacheIt->second.preCache.has_value()) {
+        cacheIt->second.preCache.reset();
+        m_preCacheKeys.erase(std::remove(m_preCacheKeys.begin(), m_preCacheKeys.end(), key), m_preCacheKeys.end());
+        --m_preCacheCount;
+        if (!cacheIt->second.ayonCache.has_value() && !cacheIt->second.commonCache.has_value()) {
+            m_cache.erase(cacheIt);
+        }
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("ResolverContextCache::removeCachedObject removed object from PreCache");
 
         return;
     }
-    else {
-        switch (selectedCache) {
-            case CacheName::AYONCACHE:
-                {
-                    std::unique_lock<std::shared_mutex> AyonCachesharedDellLock(m_AyonCacheSharedMutex);
 
-                    hit = m_AyonCache.find(key);
-                    if (hit != m_AyonCache.end()) {
-                        m_AyonCache.erase(hit);
-                        AyonCachesharedDellLock.unlock();
-                        TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-                            .Msg("ResolverContextCache::removeCachedObject removed object from AyonCache");
-                        return;
-                    }
-                    break;
-                }
-            case CacheName::COMMONCACHE:
-                {
-                    std::unique_lock<std::shared_mutex> CommonCachesharedDellLock(m_CommonCacheSharedMutex);
-                    hit = m_CommonCache.find(key);
-                    if (hit != m_CommonCache.end()) {
-                        m_CommonCache.erase(hit);
-                        CommonCachesharedDellLock.unlock();
-                        TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-                            .Msg("ResolverContextCache::removeCachedObject removed object from CommonCache");
-                        return;
-                    }
-                    break;
-                }
+    if (cacheIt != m_cache.end()) {
+        if (selectedCache == CacheName::AYONCACHE && cacheIt->second.ayonCache.has_value()) {
+            cacheIt->second.ayonCache.reset();
+            if (!cacheIt->second.commonCache.has_value()) {
+                m_cache.erase(cacheIt);
+            }
+            TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
+                .Msg("ResolverContextCache::removeCachedObject removed object from AyonCache");
+            return;
+        }
+        if (selectedCache == CacheName::COMMONCACHE && cacheIt->second.commonCache.has_value()) {
+            cacheIt->second.commonCache.reset();
+            if (!cacheIt->second.ayonCache.has_value()) {
+                m_cache.erase(cacheIt);
+            }
+            TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
+                .Msg("ResolverContextCache::removeCachedObject removed object from CommonCache");
+            return;
         }
     }
 
@@ -356,12 +394,10 @@ void
 ResolverContextCache::ClearCache() {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::ClearCache \n");
 
-    std::unique_lock<std::shared_mutex> PreCachesharedMutexLock(m_PreCacheSharedMutex);
-    std::unique_lock<std::shared_mutex> AyonCachesharedMutexLock(m_AyonCacheSharedMutex);
-    std::unique_lock<std::shared_mutex> CommonCachesharedMutexLock(m_CommonCacheSharedMutex);
-    m_CommonCache.clear();
-    m_AyonCache.clear();
-    m_PreCache.clear();
+    std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
+    m_cache.clear();
+    m_preCacheKeys.clear();
+    m_preCacheCount = 0;
 };
 
 bool

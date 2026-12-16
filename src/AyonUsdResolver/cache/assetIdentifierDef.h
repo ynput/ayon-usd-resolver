@@ -1,6 +1,7 @@
 #ifndef ASSET_IDENTIFIER_DEF
 #define ASSET_IDENTIFIER_DEF
 
+#include "../pluginData/api.h"
 #include "pxr/pxr.h"
 #include "pxr/usd/ar/resolvedPath.h"
 
@@ -14,7 +15,7 @@
  */
 PXR_NAMESPACE_USING_DIRECTIVE
 
-class AssetIdentifier {
+class AR_AYONUSDRESOLVER_API AssetIdentifier {
     public:
         AssetIdentifier(): m_static(false) {
         }
