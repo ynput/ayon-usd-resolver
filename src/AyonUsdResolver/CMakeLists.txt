@@ -213,14 +213,6 @@ if(MSVC)
     target_link_options(${CORE_LIB_TARGET} PRIVATE /OPT:NOREF)
 endif()
 
-if(AYON_USD_RESOLVER_BUILD_BENCHMARKS)
-    add_executable(AyonUsdResolverCacheDesignBenchmark "${CMAKE_SOURCE_DIR}/tests/cache_design_benchmark.cpp")
-    target_compile_features(AyonUsdResolverCacheDesignBenchmark PRIVATE cxx_std_17)
-    if(UNIX)
-        target_link_libraries(AyonUsdResolverCacheDesignBenchmark PRIVATE pthread)
-    endif()
-endif()
-
 add_library(${PYTHON_MOD_TARGET} MODULE
     Wrappers_Tokens/wrapResolverContext.cpp
     Wrappers_Tokens/wrapResolver.cpp

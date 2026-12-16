@@ -48,7 +48,6 @@ add_subdirectory(ext/ayon-cpp-api)
 # ----------------------------------------
 # Build the USD resolver
 # ----------------------------------------
-option(AYON_USD_RESOLVER_BUILD_BENCHMARKS "Build resolver cache benchmarks" OFF)
 add_subdirectory(src/AyonUsdResolver)
 
 # ----------------------------------------
