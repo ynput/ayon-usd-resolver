@@ -330,3 +330,40 @@ const std::map<std::string, std::string>
 AyonUsdResolverContext::GetMappingPairs() const {
     return std::map<std::string, std::string>(mappingPairs.begin(), mappingPairs.end());
 }
+
+bool
+AyonUsdResolverContext::HasMappingPairs() const {
+    return !mappingPairs.empty();
+}
+
+bool
+AyonUsdResolverContext::FindMapping(const std::string& sourceStr, std::string& targetStr) const {
+    const auto mapFind = mappingPairs.find(sourceStr);
+    if (mapFind == mappingPairs.end()) {
+        return false;
+    }
+
+    targetStr = mapFind->second;
+    return true;
+}
+
+std::size_t
+AyonUsdResolverContext::GetMappingPairCount() const {
+    return mappingPairs.size();
+}
+
+bool
+AyonUsdResolverContext::MappingPairsEqual(const AyonUsdResolverContext& ctx) const {
+    if (mappingPairs.size() != ctx.mappingPairs.size()) {
+        return false;
+    }
+
+    for (const auto& mappingPair: mappingPairs) {
+        const auto ctxMapFind = ctx.mappingPairs.find(mappingPair.first);
+        if (ctxMapFind == ctx.mappingPairs.end() || ctxMapFind->second != mappingPair.second) {
+            return false;
+        }
+    }
+
+    return true;
+}
