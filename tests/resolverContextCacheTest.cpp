@@ -107,50 +107,44 @@ void testDynamicCacheContracts() {
     expect(!cache.isCacheStatic(), "dynamic mode should create a dynamic cache");
     expect(cache.getAsset("", CacheName::AYONCACHE, true).isEmpty(), "empty URI should remain a miss");
 
-    const std::string sharedKey = "shared-cache.usd";
+    const std::string ayonKey = "ayon://shared-cache";
     const std::string ayonPath = tempPath("ayon-cache-path.usd");
-    AssetIdentifier preCacheAsset = makeAsset(sharedKey, ayonPath);
-    cache.insert(preCacheAsset);
-    expect(cache.getAsset(sharedKey, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString() == ayonPath,
-           "pre-cache hit failed");
+    AssetIdentifier ayonAsset = makeAsset(ayonKey, ayonPath);
+    cache.insert(ayonAsset);
+    expect(cache.getAsset(ayonKey, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString() == ayonPath,
+           "URI cache hit failed");
 
     cache.migratePreCacheIntoAyonCache();
-    expect(cache.getAsset(sharedKey, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString() == ayonPath,
-           "migration-equivalent AYON hit failed");
+    expect(cache.getAsset(ayonKey, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString() == ayonPath,
+           "migration compatibility call changed the cached result");
 
-    const std::string commonPath
-        = cache.getAsset(sharedKey, CacheName::COMMONCACHE, false).getResolvedAssetPath().GetPathString();
-    expect(!commonPath.empty() && commonPath != ayonPath, "common resolution should produce its own path");
-    expect(cache.getAsset(sharedKey, CacheName::COMMONCACHE, false).getResolvedAssetPath().GetPathString()
-               == commonPath,
-           "common cache hit failed");
+    const std::string localKey = "shared-cache.usd";
+    const std::string localPath
+        = cache.getAsset(localKey, CacheName::COMMONCACHE, false).getResolvedAssetPath().GetPathString();
+    expect(!localPath.empty(), "local path resolution failed");
+    expect(cache.getAsset(localKey, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString() == localPath,
+           "URI cache hit should not depend on the compatibility selector");
 
-    cache.removeCachedObject(sharedKey, CacheName::COMMONCACHE);
-    const std::string afterCommonDelete = cacheReport(cache);
-    expect(afterCommonDelete.find("CommonCache size: 0") != std::string::npos, "common deletion failed");
-    expect(afterCommonDelete.find("AyonCache size: 1") != std::string::npos,
-           "CacheName deletion should preserve the AYON entry");
-    cache.removeCachedObject(sharedKey);
+    cache.removeCachedObject(localKey, CacheName::COMMONCACHE);
+    const std::string afterLocalDelete = cacheReport(cache);
+    expect(afterLocalDelete.find("Cache size: 1") != std::string::npos, "URI deletion failed");
+    cache.removeCachedObject(ayonKey, CacheName::AYONCACHE);
     const std::string afterAyonDelete = cacheReport(cache);
-    expect(afterAyonDelete.find("AyonCache size: 0") != std::string::npos, "AYON deletion failed");
+    expect(afterAyonDelete.find("Cache size: 0") != std::string::npos, "AYON deletion failed");
 
     cache.ClearCache();
-    for (std::size_t index = 0; index < PRECACHE_SIZE; ++index) {
+    for (std::size_t index = 0; index < PRECACHE_SIZE + 1; ++index) {
         AssetIdentifier asset = makeAsset("ayon://migration/" + std::to_string(index),
                                           tempPath("migration-" + std::to_string(index) + ".usd"));
         cache.insert(asset);
     }
-    AssetIdentifier migrationTrigger = makeAsset("ayon://migration/trigger", tempPath("migration-trigger.usd"));
-    cache.insert(migrationTrigger);
-    const std::string afterMigration = cacheReport(cache);
-    expect(afterMigration.find("PreCache size: 1") != std::string::npos, "automatic migration count failed");
-    expect(afterMigration.find("AyonCache size: 64") != std::string::npos, "automatic migration contents failed");
+    const std::string afterInserts = cacheReport(cache);
+    expect(afterInserts.find("Cache size: 65") != std::string::npos,
+           "the URI cache should not migrate or discard entries");
 
     cache.ClearCache();
     const std::string afterClear = cacheReport(cache);
-    expect(afterClear.find("PreCache size: 0") != std::string::npos, "pre-cache clear failed");
-    expect(afterClear.find("AyonCache size: 0") != std::string::npos, "AYON cache clear failed");
-    expect(afterClear.find("CommonCache size: 0") != std::string::npos, "common cache clear failed");
+    expect(afterClear.find("Cache size: 0") != std::string::npos, "cache clear failed");
 }
 
 void testConcurrentAccess() {
@@ -187,7 +181,7 @@ void testConcurrentAccess() {
     expect(allReadsSucceeded, "concurrent cache read failed");
     cache.ClearCache();
     const std::string report = cacheReport(cache);
-    expect(report.find("PreCache size: 0") != std::string::npos, "concurrent clear failed");
+    expect(report.find("Cache size: 0") != std::string::npos, "concurrent clear failed");
 }
 
 }  // namespace

@@ -29,6 +29,7 @@
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
+// Kept for source compatibility with callers of the former layered cache. The consolidated cache has one URI entry.
 enum class CacheName { AYONCACHE, COMMONCACHE };
 
 /**
@@ -79,7 +80,7 @@ class ResolverContextCache {
         ~ResolverContextCache();
 
         /**
-         * @brief Move the asset into the preCache. Checks space and migrates if needed.
+         * @brief Add an asset to the URI-keyed cache.
          * This function is both locking and blocking.
          * @param sourceAssetIdent The asset data to add to the cache
          */
@@ -87,16 +88,17 @@ class ResolverContextCache {
         void insert(AssetIdentifier &sourceAssetIdent);
 
         /**
-         * @brief Move the precache into the AyonCache to free the precache
+         * @brief Compatibility no-op retained for callers of the old cache API.
+         * The consolidated cache has no migration step.
          */
         AR_AYONUSDRESOLVER_API
         void migratePreCacheIntoAyonCache();
 
         /**
-         * @brief Return an asset by searching the selected cache. If not found, resolve
+         * @brief Return an asset from the URI cache. If not found, resolve
          * against AYON. Returns empty path if resolution fails.
          * @param assetIdentifier The asset URI to resolve
-         * @param selectedCache Which cache to search first
+         * @param selectedCache Retained for API compatibility; the consolidated cache has one local entry per URI
          * @param isAyonPath Whether this is an AYON URI
          * @return AssetIdentifier with resolved path
          */
@@ -121,7 +123,7 @@ class ResolverContextCache {
         /**
          * @brief Resolved path for a URI already held by an in-process cache, if any.
          *
-         * Lets batchWarm() skip a memcached round trip for URIs PreCache/AyonCache/CommonCache
+         * Lets batchWarm() skip a memcached round trip for URIs the local cache
          * can already answer. Returns the path (so the prewarm BFS can still descend through
          * the layer) rather than a bare bool.
          */
@@ -141,9 +143,9 @@ class ResolverContextCache {
         void removeCachedObject(const std::string &key);
 
         /**
-         * @brief Delete an entry from a selected cache. PreCache is always searched.
+         * @brief Delete a URI entry. The cache selector is retained for API compatibility.
          * @param key The asset identifier/URI
-         * @param selectedCache Which cache to remove from
+         * @param selectedCache Retained for API compatibility; removal targets the URI entry
          */
         AR_AYONUSDRESOLVER_API
         void removeCachedObject(const std::string &key, const CacheName selectedCache);
@@ -172,17 +174,7 @@ class ResolverContextCache {
         bool isCacheStatic() const;
 
     private:
-        struct CacheEntry {
-                std::optional<AssetIdentifier> preCache;
-                std::optional<AssetIdentifier> ayonCache;
-                std::optional<AssetIdentifier> commonCache;
-        };
-
-        void insertIntoCommonCache(const AssetIdentifier &asset);
-
-        std::unordered_map<std::string, CacheEntry> m_cache;
-        std::vector<std::string> m_preCacheKeys;
-        std::size_t m_preCacheCount = 0;
+        std::unordered_map<std::string, AssetIdentifier> m_cache;
 
         mutable std::shared_mutex m_cacheSharedMutex;
 
@@ -216,7 +208,6 @@ class ResolverContextCache {
         static bool _IsCurrent(uint64_t startedAt);
         // Caller holds the single local-cache write lock.
         void _InsertLocked(AssetIdentifier &asset);
-        void _MigratePreCacheLocked();
         void _InsertIfCurrent(AssetIdentifier &asset, uint64_t startedAt);
 
         int64_t _MemcachedTtl(const std::string &uri) const {

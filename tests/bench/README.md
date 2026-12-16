@@ -85,8 +85,8 @@ benchmark. Each guard exists because something nearly got past it:
 - **Fresh process per cell.** Both feature gates are read once per process — prewarm caches its gate
   in a function-local static, memcached connects at cache construction — so flipping env inside a
   live process measures nothing.
-- **One probe kind per process.** A stage open fills the in-process PreCache; a resolve probe after
-  it times PreCache hits, not the configured backing path.
+- **One probe kind per process.** A stage open fills the in-process URI cache; a resolve probe after
+  it times local-cache hits, not the configured backing path.
 - **Latency measured, not requested.** Each RTT level installs the toxic, times a real request
   through the proxy, and aborts unless ≥80% of the requested latency materialised.
 - **Abort on an empty compose.** A stage composing zero prims fails the cell. Prim counts ride in

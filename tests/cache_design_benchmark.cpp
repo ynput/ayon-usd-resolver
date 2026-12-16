@@ -5,14 +5,14 @@
 //
 // This models the URI lookup and synchronization costs only. It does not
 // include USD path normalization, AYON requests, or filesystem access.
+// TwoLevelCache models the old pre-cache/AYON-cache design. SingleUriCache
+// models the consolidated one-map implementation without migration.
 
 #include <chrono>
 #include <cstddef>
-#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <mutex>
-#include <optional>
 #include <random>
 #include <shared_mutex>
 #include <string>
@@ -107,67 +107,23 @@ private:
 
 class SingleUriCache {
 public:
-    explicit SingleUriCache(std::size_t preCacheSize): m_preCacheSize(preCacheSize) {
-        m_cache.reserve(m_preCacheSize);
-        m_preCacheKeys.reserve(m_preCacheSize);
+    SingleUriCache() {
+        m_cache.reserve(64);
     }
 
     void insert(const std::string &uri) {
         std::unique_lock<std::shared_mutex> lock(m_cacheMutex);
-        if (m_preCacheCount == m_preCacheSize) {
-            for (const std::string &preCacheKey: m_preCacheKeys) {
-                CachedEntry &entry = m_cache.at(preCacheKey);
-                entry.ayonCache.emplace(*entry.preCache);
-                entry.preCache.reset();
-            }
-            m_preCacheKeys.clear();
-            m_preCacheCount = 0;
-        }
-
-        const auto [cacheIt, inserted] = m_cache.try_emplace(uri);
-        if (inserted) {
-            cacheIt->second.preCache.emplace(makeAsset(uri));
-            if (std::find(m_preCacheKeys.begin(), m_preCacheKeys.end(), uri) == m_preCacheKeys.end()) {
-                m_preCacheKeys.emplace_back(uri);
-            }
-            ++m_preCacheCount;
-        }
+        m_cache.try_emplace(uri, makeAsset(uri));
     }
 
     bool contains(const std::string &uri) const {
         std::shared_lock<std::shared_mutex> lock(m_cacheMutex);
         const auto cacheIt = m_cache.find(uri);
-        if (cacheIt == m_cache.end()) {
-            return false;
-        }
-
-        const CachedEntry &entry = cacheIt->second;
-        if (entry.preCache.has_value()) {
-            const CachedAsset result = *entry.preCache;
-            return !result.uri.empty();
-        }
-        if (entry.ayonCache.has_value()) {
-            const CachedAsset result = *entry.ayonCache;
-            return !result.uri.empty();
-        }
-        if (entry.commonCache.has_value()) {
-            const CachedAsset result = *entry.commonCache;
-            return !result.uri.empty();
-        }
-        return false;
+        return cacheIt != m_cache.end() && !cacheIt->second.uri.empty();
     }
 
 private:
-    struct CachedEntry {
-        std::optional<CachedAsset> preCache;
-        std::optional<CachedAsset> ayonCache;
-        std::optional<CachedAsset> commonCache;
-    };
-
-    const std::size_t m_preCacheSize;
-    std::unordered_map<std::string, CachedEntry> m_cache;
-    std::vector<std::string> m_preCacheKeys;
-    std::size_t m_preCacheCount = 0;
+    std::unordered_map<std::string, CachedAsset> m_cache;
     mutable std::shared_mutex m_cacheMutex;
 };
 
@@ -265,7 +221,7 @@ void printComparison(const char *name, double single, double twoLevel) {
 int main() {
     const Config config;
     const std::vector<std::string> uris = makeUris(config.keys);
-    const auto makeSingle = [&config]() { return SingleUriCache(config.preCacheSize); };
+    const auto makeSingle = []() { return SingleUriCache(); };
     const auto makeTwoLevel = [&config]() { return TwoLevelCache(config.preCacheSize); };
 
     const double singleWarm = benchmarkWarmReads(uris, config.warmPasses, makeSingle);
@@ -278,7 +234,7 @@ int main() {
     std::cout << std::fixed << std::setprecision(2)
               << "Config: keys=" << config.keys << ", warm_passes=" << config.warmPasses
               << ", immediate_reads=" << config.immediateReads << ", mixed_operations=" << config.mixedOperations
-              << ", hot_window=" << config.hotWindow << ", precache_size=" << config.preCacheSize << "\n\n";
+              << ", hot_window=" << config.hotWindow << ", old_precache_size=" << config.preCacheSize << "\n\n";
     printComparison("Warm read-heavy benchmark", singleWarm, twoLevelWarm);
     printComparison("Streaming insert + immediate reuse benchmark", singleStreaming, twoLevelStreaming);
     printComparison("Mixed hot-window benchmark", singleMixed, twoLevelMixed);

@@ -14,7 +14,6 @@
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/usd/ar/resolvedPath.h"
 
-#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -135,7 +134,6 @@ PinningFileHandler::getAssetData(const std::string &resolveKey) {
 
 ResolverContextCache::ResolverContextCache(): m_staticCache(true) {
     m_cache.reserve(PRECACHE_SIZE);
-    m_preCacheKeys.reserve(PRECACHE_SIZE);
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::ResolverContextCache() \n");
 
     const char* enable_static_env_var = std::getenv(ENABLE_STATIC_GLOBAL_CACHE_ENV_KEY);
@@ -240,33 +238,10 @@ ResolverContextCache::printCache() const {
     std::shared_lock<std::shared_mutex> cacheReadLock(m_cacheSharedMutex);
     std::cout << "Printing out the Cache Entries \n";
 
-    std::size_t ayonCacheSize = 0;
-    std::size_t commonCacheSize = 0;
-    for (const auto &[key, entry]: m_cache) {
+    std::cout << "Cache size: " << m_cache.size() << "\n";
+    for (const auto &[key, asset]: m_cache) {
         (void)key;
-        ayonCacheSize += entry.ayonCache.has_value();
-        commonCacheSize += entry.commonCache.has_value();
-    }
-    std::cout << "PreCache size: " << m_preCacheCount << "\n";
-    for (const auto &[key, entry]: m_cache) {
-        (void)key;
-        if (entry.preCache.has_value()) {
-            entry.preCache->printInfo();
-        }
-    }
-    std::cout << "AyonCache size: " << ayonCacheSize << "\n";
-    for (const auto &[key, entry]: m_cache) {
-        (void)key;
-        if (entry.ayonCache.has_value()) {
-            entry.ayonCache->printInfo();
-        }
-    }
-    std::cout << "CommonCache size: " << commonCacheSize << "\n";
-    for (const auto &[key, entry]: m_cache) {
-        (void)key;
-        if (entry.commonCache.has_value()) {
-            entry.commonCache->printInfo();
-        }
+        asset.printInfo();
     }
     std::ostringstream oss;
     oss << static_cast<const void*>(this);
@@ -317,43 +292,8 @@ ResolverContextCache::_InsertIfCurrent(AssetIdentifier &asset, uint64_t startedA
 
 void
 ResolverContextCache::_InsertLocked(AssetIdentifier &asset) {
-    if (m_preCacheCount == PRECACHE_SIZE) {
-        _MigratePreCacheLocked();
-    }
-
     const std::string key = asset.getAssetIdentifier();
-    auto [cacheIt, newEntry] = m_cache.try_emplace(key);
-    CacheEntry &entry = cacheIt->second;
-    if (entry.preCache.has_value()) {
-        return;
-    }
-
-    const bool keyAlreadyTracked
-        = std::find(m_preCacheKeys.begin(), m_preCacheKeys.end(), key) != m_preCacheKeys.end();
-    if (!keyAlreadyTracked) {
-        try {
-            m_preCacheKeys.emplace_back(key);
-        }
-        catch (...) {
-            if (newEntry) {
-                m_cache.erase(cacheIt);
-            }
-            throw;
-        }
-    }
-    try {
-        entry.preCache.emplace(std::move(asset));
-    }
-    catch (...) {
-        if (!keyAlreadyTracked) {
-            m_preCacheKeys.pop_back();
-        }
-        if (newEntry) {
-            m_cache.erase(cacheIt);
-        }
-        throw;
-    }
-    ++m_preCacheCount;
+    m_cache.try_emplace(key, std::move(asset));
 }
 
 bool
@@ -364,62 +304,16 @@ ResolverContextCache::_IsCurrent(uint64_t startedAt) {
 
 void
 ResolverContextCache::migratePreCacheIntoAyonCache() {
-    TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::migratePreCacheIntoAyonCache \n");
-    std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
-
-    _MigratePreCacheLocked();
+    TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
+        .Msg("ResolverContextCache::migratePreCacheIntoAyonCache: no-op for consolidated cache \n");
 };
-
-void
-ResolverContextCache::_MigratePreCacheLocked() {
-    for (const std::string &key: m_preCacheKeys) {
-        const auto cacheIt = m_cache.find(key);
-        if (cacheIt == m_cache.end() || !cacheIt->second.preCache.has_value()) {
-            continue;
-        }
-        CacheEntry &entry = cacheIt->second;
-        if (!entry.ayonCache.has_value()) {
-            entry.ayonCache.emplace(*entry.preCache);
-        }
-        entry.preCache.reset();
-        --m_preCacheCount;
-    }
-    m_preCacheKeys.clear();
-    m_preCacheCount = 0;
-};
-
-void
-ResolverContextCache::insertIntoCommonCache(const AssetIdentifier &asset) {
-    const std::string key = asset.getAssetIdentifier();
-    std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
-    CacheEntry &entry = m_cache.try_emplace(key).first->second;
-    if (!entry.commonCache.has_value()) {
-        entry.commonCache.emplace(asset);
-    }
-}
-
-/**
- * @brief Migrate all entries from the PreCache into the AyonCache.
- *
- * This function is called when the PreCache reaches its maximum size.
- * It moves all entries from the PreCache into the AyonCache and clears the PreCache.
- */
 
 std::optional<std::string>
 ResolverContextCache::inProcessResolved(const std::string &uriPath) const {
     std::shared_lock<std::shared_mutex> cacheReadLock(m_cacheSharedMutex);
     const auto cacheIt = m_cache.find(uriPath);
     if (cacheIt != m_cache.end()) {
-        const CacheEntry &entry = cacheIt->second;
-        if (entry.preCache.has_value()) {
-            return entry.preCache->getResolvedAssetPath().GetPathString();
-        }
-        if (entry.ayonCache.has_value()) {
-            return entry.ayonCache->getResolvedAssetPath().GetPathString();
-        }
-        if (entry.commonCache.has_value()) {
-            return entry.commonCache->getResolvedAssetPath().GetPathString();
-        }
+        return cacheIt->second.getResolvedAssetPath().GetPathString();
     }
     return std::nullopt;
 };
@@ -445,10 +339,10 @@ ResolverContextCache::batchWarm(std::vector<std::string> &uriPaths) {
     // Memcached first: any URI already resolved by another session, machine or DCC costs a
     // local-network lookup instead of a slot in the batched server request. Without this the
     // prewarm pass would re-resolve the whole frontier server-side on every machine, and the
-    // per-asset _Resolve() calls afterwards would all hit PreCache — so the shared cache
+    // per-asset _Resolve() calls afterwards would all hit the local URI cache — so the shared cache
     // would never be read.
     // Drop URIs an in-process cache can already answer. memcached gets are one network round
-    // trip EACH (serial — libmemcached, no mget), so re-querying what PreCache already holds is
+    // trip EACH (serial — libmemcached, no mget), so re-querying what the local cache already holds is
     // pure cost, and it compounds per stage: a 24-stage session issued ~3623 gets where 470
     // suffice. Their paths still go into `resolved` so the prewarm BFS can descend through them.
     std::vector<std::string> pending;
@@ -580,11 +474,11 @@ ResolverContextCache::batchWarm(std::vector<std::string> &uriPaths) {
  * @brief Retrieve an asset from the cache.
  *
  * This function attempts to retrieve the asset identified by the given assetIdentifier
- * from the specified cache (PreCache, AyonCache, or CommonCache). If the asset is found,
- * it is returned; otherwise, an empty AssetIdentifier is returned.
+ * from the consolidated URI cache. If the asset is found, it is returned; otherwise,
+ * the requested source is resolved and inserted.
  *
  * @param assetIdentifier The identifier of the asset to retrieve.
- * @param selectedCache The cache to search for the asset.
+ * @param selectedCache Retained for compatibility; the consolidated cache has one URI entry.
  * @param isAyonPath Indicates whether the asset path is an Ayon path.
  * @return The retrieved AssetIdentifier, or an empty AssetIdentifier if not found.
  */
@@ -593,7 +487,9 @@ AssetIdentifier
 ResolverContextCache::getAsset(const std::string &assetIdentifier,
                                const CacheName selectedCache,
                                const bool isAyonPath) {
-    TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::getAsset: (%s) - Using cache %s \n", assetIdentifier.c_str(), (selectedCache == CacheName::AYONCACHE ? "AyonCache" : "CommonCache"));
+    (void)selectedCache;
+    TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
+        .Msg("ResolverContextCache::getAsset: (%s) - Using consolidated URI cache \n", assetIdentifier.c_str());
 
     AssetIdentifier asset;
 
@@ -608,20 +504,8 @@ ResolverContextCache::getAsset(const std::string &assetIdentifier,
         std::shared_lock<std::shared_mutex> cacheReadLock(m_cacheSharedMutex);
         const auto cacheIt = m_cache.find(assetIdentifier);
         if (cacheIt != m_cache.end()) {
-            const CacheEntry &entry = cacheIt->second;
-            if (entry.preCache.has_value()) {
-                asset = *entry.preCache;
-                TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::getAsset: PreCache Hit \n");
-            }
-            else if (selectedCache == CacheName::AYONCACHE && entry.ayonCache.has_value()) {
-                asset = *entry.ayonCache;
-                TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::getAsset: AyonCache Hit \n");
-            }
-            else if (selectedCache == CacheName::COMMONCACHE && entry.commonCache.has_value()) {
-                asset = *entry.commonCache;
-                TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-                    .Msg("ResolverContextCache::getAsset: CommonCache Hit \n");
-            }
+            asset = cacheIt->second;
+            TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache: local cache hit \n");
         }
     }
     if (!asset.isEmpty()) {
@@ -693,8 +577,8 @@ ResolverContextCache::getAsset(const std::string &assetIdentifier,
         // (uri, "") = the server answered that it has no path. A transport failure or an answer that cannot be read
         // returns an empty pair instead and is NOT a miss.
         const bool isMiss = !asset.getAssetIdentifier().empty() && asset.getResolvedAssetPath().empty();
-        // A miss with a marker stays out of the in-process caches: the marker is the negative cache, and
-        // a PreCache entry would outlive it and hide a later publish for the life of the process.
+        // A miss with a marker stays out of the in-process cache: the marker is the negative cache, and
+        // a local entry would outlive it and hide a later publish for the life of the process.
         // Without a marker (memcached off, miss caching disabled), keep the in-process entry as before.
         if (!isMiss || !_StoreMiss(assetIdentifier, startedAt)) {
             _InsertIfCurrent(asset, startedAt);
@@ -726,8 +610,8 @@ ResolverContextCache::getAsset(const std::string &assetIdentifier,
             asset.setAssetIdentifier(assetIdentifier);
 
             TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-                .Msg("ResolverContextCache::getAsset: insert into CommonCache \n");
-            insertIntoCommonCache(asset);
+                .Msg("ResolverContextCache::getAsset: insert into URI cache \n");
+            insert(asset);
         }
     }
 
@@ -735,11 +619,9 @@ ResolverContextCache::getAsset(const std::string &assetIdentifier,
 };
 
 /**
- * @brief Remove a cached object from all caches and memcached.
+ * @brief Remove a cached object from the URI cache and memcached.
  *
- * This function attempts to remove the object identified by the given key from the PreCache,
- * AyonCache, and CommonCache. If the object is found and removed, it also deletes the corresponding
- * entry from memcached if it is connected.
+ * If the object is found and removed, its corresponding AYON memcached entry is also deleted when connected.
  *
  * @param key The key identifying the cached object to be removed.
  */
@@ -752,34 +634,13 @@ ResolverContextCache::removeCachedObject(const std::string &key) {
     bool removed = false;
     {
         std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
-        const auto cacheIt = m_cache.find(key);
-        if (cacheIt != m_cache.end()) {
-            CacheEntry &entry = cacheIt->second;
-            if (entry.preCache.has_value()) {
-                entry.preCache.reset();
-                m_preCacheKeys.erase(std::remove(m_preCacheKeys.begin(), m_preCacheKeys.end(), key),
-                                     m_preCacheKeys.end());
-                --m_preCacheCount;
-                removed = true;
-            }
-            else if (entry.ayonCache.has_value()) {
-                entry.ayonCache.reset();
-                removed = true;
-            }
-            else if (entry.commonCache.has_value()) {
-                entry.commonCache.reset();
-                removed = true;
-            }
-            if (!entry.preCache.has_value() && !entry.ayonCache.has_value() && !entry.commonCache.has_value()) {
-                m_cache.erase(cacheIt);
-            }
-        }
+        removed = m_cache.erase(key) != 0;
     }
 
     if (removed) {
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("ResolverContextCache::removeCachedObject removed object from local cache");
-        if (m_memcached.has_value() && m_memcached->get()->isConnected()) {
+        if (_IsAyonPath(key) && m_memcached.has_value() && m_memcached->get()->isConnected()) {
             std::lock_guard<std::mutex> lock(s_memcachedMutex);
             m_memcached->get()->deleteAssetData(key);
         }
@@ -796,38 +657,18 @@ void
 ResolverContextCache::removeCachedObject(const std::string &key, const CacheName selectedCache) {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::removeCachedObject (%s) \n", key.c_str());
     const InvalidationScope invalidation;
+    (void)selectedCache;
 
     bool removed = false;
     {
         std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
-        const auto cacheIt = m_cache.find(key);
-        if (cacheIt != m_cache.end()) {
-            CacheEntry &entry = cacheIt->second;
-            if (entry.preCache.has_value()) {
-                entry.preCache.reset();
-                m_preCacheKeys.erase(std::remove(m_preCacheKeys.begin(), m_preCacheKeys.end(), key),
-                                     m_preCacheKeys.end());
-                --m_preCacheCount;
-                removed = true;
-            }
-            else if (selectedCache == CacheName::AYONCACHE && entry.ayonCache.has_value()) {
-                entry.ayonCache.reset();
-                removed = true;
-            }
-            else if (selectedCache == CacheName::COMMONCACHE && entry.commonCache.has_value()) {
-                entry.commonCache.reset();
-                removed = true;
-            }
-            if (!entry.preCache.has_value() && !entry.ayonCache.has_value() && !entry.commonCache.has_value()) {
-                m_cache.erase(cacheIt);
-            }
-        }
+        removed = m_cache.erase(key) != 0;
     }
 
     if (removed) {
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("ResolverContextCache::removeCachedObject removed object from local cache");
-        if (m_memcached.has_value() && m_memcached->get()->isConnected()) {
+        if (_IsAyonPath(key) && m_memcached.has_value() && m_memcached->get()->isConnected()) {
             std::lock_guard<std::mutex> lock(s_memcachedMutex);
             m_memcached->get()->deleteAssetData(key);
         }
@@ -844,23 +685,20 @@ ResolverContextCache::ClearCache() {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::ClearCache \n");
     const InvalidationScope invalidation;
 
-    // Only PreCache/AyonCache can hold keys written to memcached (CommonCache is non-AYON paths).
+    // Only AYON URI entries can have been written to memcached; local paths use the same local map but never memcached.
     // Mutable (hero/latest) keys of this session are deleted from memcached; immutable ones stay. A class
     // that bypasses memcached (TTL -1, `latest` by default) never wrote its keys, so they are not deleted.
     std::vector<std::string> mutableKeys;
     {
         std::unique_lock<std::shared_mutex> cacheWriteLock(m_cacheSharedMutex);
-        for (const auto &[uri, entry]: m_cache) {
-            if (entry.preCache.has_value() || entry.ayonCache.has_value()) {
-                if (MemcachedExpiry::classifyUri(uri) != MemcachedExpiry::VersionClass::Immutable
-                    && _MemcachedTtl(uri) >= 0) {
-                    mutableKeys.push_back(uri);
-                }
+        for (const auto &[uri, asset]: m_cache) {
+            (void)asset;
+            if (_IsAyonPath(uri) && MemcachedExpiry::classifyUri(uri) != MemcachedExpiry::VersionClass::Immutable
+                && _MemcachedTtl(uri) >= 0) {
+                mutableKeys.push_back(uri);
             }
         }
         m_cache.clear();
-        m_preCacheKeys.clear();
-        m_preCacheCount = 0;
     }
 
     // Cache locks are released above so s_memcachedMutex is never held together with them.
@@ -888,7 +726,7 @@ ResolverContextCache::_TrackMiss(const std::string &uri, uint64_t observedAt, bo
 
 void
 ResolverContextCache::_DeleteMissMarker(const std::string &uri) {
-    if (m_memcached.has_value() && m_memcached->get()->isConnected() && _MemcachedTtl(uri) >= 0) {
+    if (_IsAyonPath(uri) && m_memcached.has_value() && m_memcached->get()->isConnected() && _MemcachedTtl(uri) >= 0) {
         // Delete only while the key still holds the marker: a path stored since (by this or another process,
         // e.g. after a publish) must survive. memcached has no conditional delete, so a path written between
         // this get and the delete is still dropped; that costs one extra AYON lookup, never a wrong path.
