@@ -7,7 +7,6 @@
 #define AR_AYONUSDRESOLVER_RESOLVER_CONTEXT_CACHE_H
 
 
-#include "../pluginData/api.h"
 #include "../cache/assetIdentifierDef.h"
 #include "memcachedExpiry.h"
 #include "memcachedHandler.h"
@@ -71,9 +70,7 @@ class PinningFileHandler {
  */
 class ResolverContextCache {
     public:
-        AR_AYONUSDRESOLVER_API
         ResolverContextCache();
-        AR_AYONUSDRESOLVER_API
         ~ResolverContextCache();
 
         /**
@@ -81,7 +78,6 @@ class ResolverContextCache {
          * This function is both locking and blocking.
          * @param sourceAssetIdent The asset data to add to the cache
          */
-        AR_AYONUSDRESOLVER_API
         void insert(AssetIdentifier &sourceAssetIdent);
 
         /**
@@ -91,7 +87,6 @@ class ResolverContextCache {
          * @param isAyonPath Whether this is an AYON URI
          * @return AssetIdentifier with resolved path
          */
-        AR_AYONUSDRESOLVER_API
         AssetIdentifier getAsset(const std::string &assetIdentifier,
                                  const bool isAyonPath);
 
@@ -127,13 +122,11 @@ class ResolverContextCache {
          * @brief Delete an entry from the cache
          * @param key The asset identifier/URI
          */
-        AR_AYONUSDRESOLVER_API
         void removeCachedObject(const std::string &key);
 
         /**
          * @brief Clear the complete cache
          */
-        AR_AYONUSDRESOLVER_API
         void ClearCache();
 
         /**
@@ -144,13 +137,11 @@ class ResolverContextCache {
          * it and use logging from there.
          *
          */
-        AR_AYONUSDRESOLVER_API
         void printCache() const;
 
         /**
          * @brief Check if cache is static (no dynamic resolution)
          */
-        AR_AYONUSDRESOLVER_API
         bool isCacheStatic() const;
 
     private:
