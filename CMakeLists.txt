@@ -18,6 +18,10 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(AYON_USD_RESOLVER_BUILD_PERF_BENCHMARK
+    "Build the standalone resolver performance benchmark"
+    OFF)
+
 # Houdini 19.x ships USD against the old libstdc++ ABI. Apply the ABI define
 # before subprojects are added so AyonCppApi and the resolver are compiled
 # consistently and do not disagree on mangled std::string symbols.
@@ -49,6 +53,10 @@ add_subdirectory(ext/ayon-cpp-api)
 # Build the USD resolver
 # ----------------------------------------
 add_subdirectory(src/AyonUsdResolver)
+
+if(AYON_USD_RESOLVER_BUILD_PERF_BENCHMARK)
+    add_subdirectory(tests/performance)
+endif()
 
 # ----------------------------------------
 # Packaging setup (optional)
