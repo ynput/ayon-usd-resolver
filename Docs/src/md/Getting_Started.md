@@ -132,14 +132,12 @@ is found.
     - We ask the ResolverContext to return the path to us, and the
       ResolverContext calls the `getAsset()` function in the
       resolverContextCache.
-    - The resolverContextCache will then first check the PreCache and then the
-      Responsible cache. If the resolverContextCache finds the asset, it will return a assetIdent. If the resolverContextCache does not find an
-      asset, it will call the **AyonCppApi** and request the asset information
+    - The resolverContextCache checks its single URI-keyed local cache. If it
+      finds the asset, it returns the cached AssetIdentifier. If it does not
+      find the asset, it calls the **AyonCppApi** and requests the asset information
       from the server.
-  - **No?** Then we check if the AssetIdentifier was already registered in the
-    CommonCache, and if so, we will return the cached entry. If not, we will
-    resolve the path against the operating file system the same way that USD
-    Default Resolver does it.
+  - **No?** Then we resolve the path against the operating file system the same
+    way that USD Default Resolver does it.
 
 ### Asset Identifier Behavior:
 

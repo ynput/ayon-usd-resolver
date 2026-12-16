@@ -9,7 +9,7 @@ so the whole matrix runs against ONE build:
 
 Pinning is a THIRD configuration, not a variant of the other two. In static (pinning) mode
 the cache builds NO AyonApi at all, so getAsset() returns the pin-file lookup and nothing
-else: no PreCache, no memcached, no /api/resolve fall-through, and batchWarm() no-ops. It
+else: no local URI cache, no memcached, no /api/resolve fall-through, and batchWarm() no-ops. It
 therefore needs no server and cannot be measured against the RTT axis in the usual sense --
 its whole point is that the RTT column should not move it. --pin-file supplies the file;
 --verify-uri MUST be one of its keys, or the pinned cells cannot resolve anything.
@@ -24,8 +24,8 @@ Two roles in one file:
 A fresh process per cell is not optional: the resolver reads both gates once per process
 (prewarm caches its gate in a function-local static, memcached connects at cache
 construction), so flipping env inside a live process measures nothing. Likewise ONE probe
-kind per process: stage open populates the in-process PreCache, after which a resolve
-probe would time PreCache hits rather than the configured backing path.
+kind per process: stage open populates the in-process URI cache, after which a resolve
+probe would time local-cache hits rather than the configured backing path.
 
 The env must come from the launcher, never hand-assembled:
 
@@ -488,7 +488,7 @@ def probe_resolve(uris: list[str], repeats: int) -> dict[str, Any]:
     """Micro measurement: per-URI Ar.Resolve, first touch vs repeat.
 
     Only meaningful in a process that has NOT opened the stage: the first pass must find
-    PreCache empty so it exercises the configured backing path. Later passes hit PreCache
+    The local URI cache empty so it exercises the configured backing path. Later passes hit the local cache
     and therefore measure the resolver's own overhead, which isolates machinery cost.
 
     NB prewarm only triggers from _CreateDefaultContextForAsset (i.e. stage open), so the
@@ -1002,7 +1002,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
             )
     elif len(roots) != 1:
         sys.exit(f"probe --kind {args.kind} needs exactly one --root")
-    # Measure FIRST: verifying resolves verify_uri, which would seed PreCache (and memcached)
+    # Measure FIRST: verifying resolves verify_uri, which would seed the local URI cache (and memcached)
     # and turn a cold cell warm. A broken resolver still fails the probe, just afterwards.
     if args.kind == "stage":
         measured = probe_stage(roots[0])

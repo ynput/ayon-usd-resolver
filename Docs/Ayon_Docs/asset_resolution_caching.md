@@ -22,7 +22,7 @@ flowchart TD
 
     G -- yes --> H[Iterate contexts and fetch context cache]
     H --> I[Strip SDF args from key]
-    I --> J[getAsset key, AYONCACHE, true]
+    I --> J[getAsset key, isAyonPath=true]
 
     subgraph CACHE_FLOW [ResolverContextCache getAsset cache emphasis]
         J --> S0{Static cache mode?}
@@ -31,24 +31,18 @@ flowchart TD
         S2 -- yes --> SRET[Return pinned asset]
         S2 -- no --> SMISS[Return empty]
 
-        S0 -- no --> K1{PreCache hit?}
-        K1 -- yes --> KRET[Return PreCache asset]
-        K1 -- no --> K2{AyonCache hit?}
-        K2 -- yes --> KRET2[Return AyonCache asset]
-        K2 -- no --> K3{Memcached enabled and connected?}
+        S0 -- no --> K1{Local URI cache hit?}
+        K1 -- yes --> KRET[Return cached asset]
+        K1 -- no --> K3{Memcached enabled and connected?}
         K3 -- yes --> K4{Memcached hit?}
         K4 -- yes --> K5[Apply rootReplace to cached value]
-        K5 --> K6[Insert into PreCache]
+        K5 --> K6[Insert into local URI cache]
         K6 --> KRET3[Return memcached asset]
         K4 -- no --> K7[Call AYON API resolvePath]
         K3 -- no --> K7
-        K7 --> K8[Insert into PreCache]
+        K7 --> K8[Insert into local URI cache]
         K8 --> K9[Write-through to memcached]
         K9 --> KRET4[Return API asset]
-
-        K8 --> M1{PreCache reached capacity?}
-        M1 -- yes --> M2[Migrate PreCache to AyonCache]
-        M1 -- no --> M3[Keep in PreCache]
     end
 
     SRET --> L
@@ -73,10 +67,10 @@ flowchart TD
 
 - Resolution begins by evaluating the current context, then fallback context, and applying any mapping pair substitution before path-type logic.
 - Non-AYON paths bypass AYON cache logic and resolve through anchored filesystem resolution.
-- AYON paths use a cache-first strategy in this order: PreCache, AyonCache, memcached, then AYON REST API.
+- AYON paths use a cache-first strategy in this order: local URI cache, memcached, then AYON REST API.
 - Memcached acts as a distributed second-level cache:
-  - On hit, values are root-replaced and promoted into local PreCache.
+  - On hit, values are root-replaced and inserted into the local URI cache.
   - On miss, the resolver calls AYON API and writes through to memcached.
-- Local hot data is kept in PreCache; when full, entries are migrated into AyonCache for longer-lived in-process reuse.
+- The local cache is one URI-keyed map protected by one shared mutex. There is no local cache migration step.
 - In static cache mode, dynamic resolution is bypassed and pinning-file data is returned directly.
 - A process-wide shared ResolverContextCache instance is used by contexts, which improves reuse across resolutions in the same process.

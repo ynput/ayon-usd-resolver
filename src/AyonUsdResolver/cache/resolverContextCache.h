@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -23,11 +24,9 @@
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
+#include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
-
-enum class CacheName { AYONCACHE, COMMONCACHE };
 
 /**
  * @brief Convert a resolved path to a rootless path using the provided root replacement data.
@@ -75,26 +74,21 @@ class ResolverContextCache {
         ~ResolverContextCache();
 
         /**
-         * @brief Move the asset into the preCache. Checks space and migrates if needed.
+         * @brief Add an asset to the URI-keyed cache.
          * This function is both locking and blocking.
          * @param sourceAssetIdent The asset data to add to the cache
          */
         void insert(AssetIdentifier &sourceAssetIdent);
 
         /**
-         * @brief Move the precache into the AyonCache to free the precache
-         */
-        void migratePreCacheIntoAyonCache();
-
-        /**
-         * @brief Return an asset by searching the selected cache. If not found, resolve
+         * @brief Return an asset from the URI cache. If not found, resolve
          * against AYON. Returns empty path if resolution fails.
          * @param assetIdentifier The asset URI to resolve
-         * @param selectedCache Which cache to search first
          * @param isAyonPath Whether this is an AYON URI
          * @return AssetIdentifier with resolved path
          */
-        AssetIdentifier getAsset(const std::string &assetIdentifier, const CacheName selectedCache, const bool isAyonPath);
+        AssetIdentifier getAsset(const std::string &assetIdentifier,
+                                 const bool isAyonPath);
 
         /**
          * @brief Resolve many AYON URIs in a single batched (parallel) request and seed the cache.
@@ -112,7 +106,7 @@ class ResolverContextCache {
         /**
          * @brief Resolved path for a URI already held by an in-process cache, if any.
          *
-         * Lets batchWarm() skip a memcached round trip for URIs PreCache/AyonCache/CommonCache
+         * Lets batchWarm() skip a memcached round trip for URIs the local cache
          * can already answer. Returns the path (so the prewarm BFS can still descend through
          * the layer) rather than a bare bool.
          */
@@ -131,24 +125,17 @@ class ResolverContextCache {
         void removeCachedObject(const std::string &key);
 
         /**
-         * @brief Delete an entry from a selected cache. PreCache is always searched.
-         * @param key The asset identifier/URI
-         * @param selectedCache Which cache to remove from
-         */
-        void removeCachedObject(const std::string &key, const CacheName selectedCache);
-
-        /**
          * @brief Clear the complete cache
          */
         void ClearCache();
 
         /**
          * @brief Print the contents of the Resolver Context Cache
-         * 
+         *
          * @note This function is primarily for debugging purposes and prints the cache contents to the standard output.
          * @todo when ayonLogger.h (in ayon-cpp-dev-tools) has the header guards then we can import
          * it and use logging from there.
-         * 
+         *
          */
         void printCache() const;
 
@@ -158,13 +145,9 @@ class ResolverContextCache {
         bool isCacheStatic() const;
 
     private:
-        std::unordered_set<AssetIdentifier, AssetIdentifierHash> m_PreCache;
-        std::unordered_set<AssetIdentifier, AssetIdentifierHash> m_AyonCache;
-        std::unordered_set<AssetIdentifier, AssetIdentifierHash> m_CommonCache;
+        std::unordered_map<std::string, AssetIdentifier> m_cache;
 
-        mutable std::shared_mutex m_PreCacheSharedMutex;
-        mutable std::shared_mutex m_AyonCacheSharedMutex;
-        mutable std::shared_mutex m_CommonCacheSharedMutex;
+        mutable std::shared_mutex m_cacheSharedMutex;
 
         std::optional<std::unique_ptr<AyonApi>> m_ayon;
         bool m_staticCache;
@@ -194,9 +177,8 @@ class ResolverContextCache {
 
         // Whether a lookup that read the invalidation count (see s_invalidations) as startedAt may store its answer.
         static bool _IsCurrent(uint64_t startedAt);
-        // Caller holds the PreCache and AyonCache write locks.
+        // Caller holds the single local-cache write lock.
         void _InsertLocked(AssetIdentifier &asset);
-        void _MigratePreCacheLocked();
         void _InsertIfCurrent(AssetIdentifier &asset, uint64_t startedAt);
 
         int64_t _MemcachedTtl(const std::string &uri) const {

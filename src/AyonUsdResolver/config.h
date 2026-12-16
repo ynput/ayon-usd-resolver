@@ -5,8 +5,6 @@
 #include <cstdint>
 #include <string_view>
 
-#define PRECACHE_SIZE                      64
-
 #define ENABLE_STATIC_GLOBAL_CACHE_ENV_KEY "AYON_USD_RESOLVER_ENABLE_PINNING"
 
 #define PINNING_ROOTS_ENV_KEY              "AYON_USD_RESOLVER_PINNING_ROOTS"
