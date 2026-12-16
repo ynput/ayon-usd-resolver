@@ -88,13 +88,6 @@ class ResolverContextCache {
         void insert(AssetIdentifier &sourceAssetIdent);
 
         /**
-         * @brief Compatibility no-op retained for callers of the old cache API.
-         * The consolidated cache has no migration step.
-         */
-        AR_AYONUSDRESOLVER_API
-        void migratePreCacheIntoAyonCache();
-
-        /**
          * @brief Return an asset from the URI cache. If not found, resolve
          * against AYON. Returns empty path if resolution fails.
          * @param assetIdentifier The asset URI to resolve

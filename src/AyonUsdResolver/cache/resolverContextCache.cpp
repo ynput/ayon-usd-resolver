@@ -133,7 +133,6 @@ PinningFileHandler::getAssetData(const std::string &resolveKey) {
 };
 
 ResolverContextCache::ResolverContextCache(): m_staticCache(true) {
-    m_cache.reserve(PRECACHE_SIZE);
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT).Msg("ResolverContextCache::ResolverContextCache() \n");
 
     const char* enable_static_env_var = std::getenv(ENABLE_STATIC_GLOBAL_CACHE_ENV_KEY);
@@ -301,12 +300,6 @@ ResolverContextCache::_IsCurrent(uint64_t startedAt) {
     // In this order: an invalidation advances the count before it stops counting as running.
     return s_invalidationsRunning.load() == 0 && s_invalidations.load() == startedAt;
 }
-
-void
-ResolverContextCache::migratePreCacheIntoAyonCache() {
-    TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-        .Msg("ResolverContextCache::migratePreCacheIntoAyonCache: no-op for consolidated cache \n");
-};
 
 std::optional<std::string>
 ResolverContextCache::inProcessResolved(const std::string &uriPath) const {

@@ -114,10 +114,6 @@ void testDynamicCacheContracts() {
     expect(cache.getAsset(ayonKey, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString() == ayonPath,
            "URI cache hit failed");
 
-    cache.migratePreCacheIntoAyonCache();
-    expect(cache.getAsset(ayonKey, CacheName::AYONCACHE, true).getResolvedAssetPath().GetPathString() == ayonPath,
-           "migration compatibility call changed the cached result");
-
     const std::string localKey = "shared-cache.usd";
     const std::string localPath
         = cache.getAsset(localKey, CacheName::COMMONCACHE, false).getResolvedAssetPath().GetPathString();
@@ -133,14 +129,14 @@ void testDynamicCacheContracts() {
     expect(afterAyonDelete.find("Cache size: 0") != std::string::npos, "AYON deletion failed");
 
     cache.ClearCache();
-    for (std::size_t index = 0; index < PRECACHE_SIZE + 1; ++index) {
-        AssetIdentifier asset = makeAsset("ayon://migration/" + std::to_string(index),
-                                          tempPath("migration-" + std::to_string(index) + ".usd"));
+    constexpr std::size_t entryCount = 128;
+    for (std::size_t index = 0; index < entryCount; ++index) {
+        AssetIdentifier asset = makeAsset("ayon://entry/" + std::to_string(index),
+                                          tempPath("entry-" + std::to_string(index) + ".usd"));
         cache.insert(asset);
     }
     const std::string afterInserts = cacheReport(cache);
-    expect(afterInserts.find("Cache size: 65") != std::string::npos,
-           "the URI cache should not migrate or discard entries");
+    expect(afterInserts.find("Cache size: 128") != std::string::npos, "the URI cache should retain inserted entries");
 
     cache.ClearCache();
     const std::string afterClear = cacheReport(cache);
