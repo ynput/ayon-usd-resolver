@@ -11,7 +11,6 @@
 #include "pxr/usd/ar/resolvedPath.h"
 
 #include <cstdint>
-#include <regex>
 #include <string>
 #include <string_view>
 
@@ -23,9 +22,11 @@ RemoveSdfFormatArgs(std::string &uri) {
         return;
     }
 
-    std::regex sdfArgsRegex(":SDF_FORMAT_ARGS.*");
-    std::string clean_uri = std::regex_replace(uri, sdfArgsRegex, "");
-    uri = clean_uri;
+    constexpr std::string_view sdfArgsDelimiter = ":SDF_FORMAT_ARGS";
+    const auto delimiterPosition = uri.find(sdfArgsDelimiter);
+    if (delimiterPosition != std::string::npos) {
+        uri.erase(delimiterPosition);
+    }
 }
 
 bool

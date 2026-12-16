@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 
 project(AyonUsdResolverProject LANGUAGES CXX)
 
+include(CTest)
+
 # --------------------------------------------------------
 # Make sure our custom FindUSD.cmake overrides Houdini's
 # --------------------------------------------------------
@@ -49,6 +51,10 @@ add_subdirectory(ext/ayon-cpp-api)
 # Build the USD resolver
 # ----------------------------------------
 add_subdirectory(src/AyonUsdResolver)
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
 # ----------------------------------------
 # Packaging setup (optional)
