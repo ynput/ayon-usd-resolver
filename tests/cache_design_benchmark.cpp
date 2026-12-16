@@ -6,7 +6,7 @@
 // This models the URI lookup and synchronization costs only. It does not
 // include USD path normalization, AYON requests, or filesystem access.
 // TwoLevelCache models the old pre-cache/AYON-cache design. SingleUriCache
-// models the consolidated one-map implementation without migration.
+// models the URI cache implementation without migration.
 
 #include <chrono>
 #include <cstddef>

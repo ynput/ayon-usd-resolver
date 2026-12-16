@@ -467,7 +467,7 @@ ResolverContextCache::batchWarm(std::vector<std::string> &uriPaths) {
  * @brief Retrieve an asset from the cache.
  *
  * This function attempts to retrieve the asset identified by the given assetIdentifier
- * from the consolidated URI cache. If the asset is found, it is returned; otherwise,
+ * from the URI cache. If the asset is found, it is returned; otherwise,
  * the requested source is resolved and inserted.
  *
  * @param assetIdentifier The identifier of the asset to retrieve.
@@ -479,7 +479,7 @@ AssetIdentifier
 ResolverContextCache::getAsset(const std::string &assetIdentifier,
                                const bool isAyonPath) {
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
-        .Msg("ResolverContextCache::getAsset: (%s) - Using consolidated URI cache \n", assetIdentifier.c_str());
+        .Msg("ResolverContextCache::getAsset: (%s) - Using URI cache \n", assetIdentifier.c_str());
 
     AssetIdentifier asset;
 
