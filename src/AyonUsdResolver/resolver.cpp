@@ -96,11 +96,11 @@ AyonUsdResolver::_Resolve(const std::string &assetPath) const {
 
     // KEY FIX: If bound context has mappings, sync them to fallback immediately
     // This ensures the VERY NEXT resolve with nil context also sees the mappings
-    if (currentCtx && !currentCtx->GetMappingPairs().empty()) {
-        if (currentCtx->GetMappingPairs() != _fallbackContext.GetMappingPairs()) {
+    if (currentCtx && currentCtx->HasMappingPairs()) {
+        if (!currentCtx->MappingPairsEqual(_fallbackContext)) {
             TF_DEBUG(AYONUSDRESOLVER_RESOLVER)
                 .Msg("Resolver::_Resolve - Syncing bound context (%zu mappings) to fallback\n",
-                     currentCtx->GetMappingPairs().size());
+                     currentCtx->GetMappingPairCount());
             const_cast<AyonUsdResolver*>(this)->_fallbackContext = *currentCtx;
         }
     }
@@ -113,16 +113,11 @@ AyonUsdResolver::_Resolve(const std::string &assetPath) const {
     
     for (const AyonUsdResolverContext* ctx: contexts) {
         if (ctx) {
-            const auto &mappingPairs = ctx->GetMappingPairs();
-            
             TF_DEBUG(AYONUSDRESOLVER_RESOLVER)
                 .Msg("Resolver::_Resolve - Checking context with %zu mappings\n", 
-                    mappingPairs.size());
-            
-            auto map_find = mappingPairs.find(assetPath);
-            
-            if (map_find != mappingPairs.end()) {
-                mappedPath = map_find->second;
+                    ctx->GetMappingPairCount());
+
+            if (ctx->FindMapping(assetPath, mappedPath)) {
                 pathToResolve = &mappedPath;
                 
                 TF_DEBUG(AYONUSDRESOLVER_RESOLVER)
@@ -214,25 +209,26 @@ AyonUsdResolver::_CreateDefaultContext() const {
     const AyonUsdResolverContext* currentCtx = _GetCurrentContextPtr();
     
     if (currentCtx) {
-        const auto& mappings = currentCtx->GetMappingPairs();
-        if (!mappings.empty()) {
+        const std::size_t mappingCount = currentCtx->GetMappingPairCount();
+        if (mappingCount != 0) {
             // Sync bound context to fallback
             TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
                 .Msg("Resolver::_CreateDefaultContext - Syncing bound context (%zu mappings) to fallback\n",
-                     mappings.size());
+                     mappingCount);
             const_cast<AyonUsdResolver*>(this)->_fallbackContext = *currentCtx;
         }
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("Resolver::_CreateDefaultContext - Using bound context with %zu mappings\n",
-                 mappings.size());
+                 mappingCount);
         return ArResolverContext(*currentCtx);
     }
     
     // No bound context - Configure Stage disconnected, clear fallback
-    if (!_fallbackContext.GetMappingPairs().empty()) {
+    if (_fallbackContext.HasMappingPairs()) {
+        const std::size_t mappingCount = _fallbackContext.GetMappingPairCount();
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("Resolver::_CreateDefaultContext - No bound context, clearing fallback mappings (was %zu)\n",
-                 _fallbackContext.GetMappingPairs().size());
+                 mappingCount);
         const_cast<AyonUsdResolver*>(this)->_fallbackContext.ClearMappingPairs();
     }
     
@@ -248,10 +244,10 @@ AyonUsdResolver::_CreateDefaultContextForAsset(const std::string &assetPath) con
 
     // Check if there's a currently bound context first
     const AyonUsdResolverContext* currentCtx = _GetCurrentContextPtr();
-    if (currentCtx && !currentCtx->GetMappingPairs().empty()) {
+    if (currentCtx && currentCtx->HasMappingPairs()) {
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("Resolver::_CreateDefaultContextForAsset - Using bound context with %zu mappings\n",
-                 currentCtx->GetMappingPairs().size());
+                 currentCtx->GetMappingPairCount());
         return ArResolverContext(*currentCtx);
     }
 
@@ -268,10 +264,10 @@ AyonUsdResolver::_CreateDefaultContextForAsset(const std::string &assetPath) con
         AyonUsdResolverContext tempContext(assetPath);
         
         // Only update fallback context if we actually loaded mappings
-        if (!tempContext.GetMappingPairs().empty()) {
+        if (tempContext.HasMappingPairs()) {
             TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
                 .Msg("Resolver::_CreateDefaultContextForAsset - File has mappings, updating fallback context with %zu mappings\n",
-                     tempContext.GetMappingPairs().size());
+                     tempContext.GetMappingPairCount());
             
             const_cast<AyonUsdResolver*>(this)->_fallbackContext = tempContext;
             return ArResolverContext(_fallbackContext);
@@ -280,13 +276,13 @@ AyonUsdResolver::_CreateDefaultContextForAsset(const std::string &assetPath) con
         // File has no mappings, preserve existing fallback context
         TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
             .Msg("Resolver::_CreateDefaultContextForAsset - File has no mappings, preserving existing fallback context with %zu mappings\n",
-                 _fallbackContext.GetMappingPairs().size());
+                 _fallbackContext.GetMappingPairCount());
     }
 
     // Return existing fallback context (don't overwrite it)
     TF_DEBUG(AYONUSDRESOLVER_RESOLVER_CONTEXT)
         .Msg("Resolver::_CreateDefaultContextForAsset - Using existing fallback context with %zu mappings\n",
-             _fallbackContext.GetMappingPairs().size());
+             _fallbackContext.GetMappingPairCount());
     
     return ArResolverContext(_fallbackContext);
 }

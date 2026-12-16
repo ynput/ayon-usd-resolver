@@ -8,7 +8,15 @@
 
 #include "cache/resolverContextCache.h"
 
+#include <cstddef>
+#include <map>
+#include <memory>
 #include <string>
+#include <unordered_map>
+
+PXR_NAMESPACE_OPEN_SCOPE
+class AyonUsdResolver;
+PXR_NAMESPACE_CLOSE_SCOPE
 
 class AyonUsdResolverContext {
     public:
@@ -67,6 +75,13 @@ class AyonUsdResolverContext {
         std::shared_ptr<ResolverContextCache> GetCachePtr() const;
 
     private:
+        friend class PXR_NS::AyonUsdResolver;
+
+        bool HasMappingPairs() const;
+        bool FindMapping(const std::string& sourceStr, std::string& targetStr) const;
+        std::size_t GetMappingPairCount() const;
+        bool MappingPairsEqual(const AyonUsdResolverContext& ctx) const;
+
         std::shared_ptr<ResolverContextCache> cache;
         ArResolvedPath rootPath;
         std::string mappingFilePath;
